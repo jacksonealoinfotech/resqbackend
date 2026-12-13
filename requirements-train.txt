@@ -1,0 +1,3 @@
+# Extra packages for scripts/train_accident_model.py only (not needed to run the API).
+-r requirements.txt
+roboflow>=1.1.0

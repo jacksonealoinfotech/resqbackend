@@ -1,0 +1,23 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+.env
+.env.*
+tests
+docs
+*.sqlite3
+*.db
+
+# Training artefacts (trained weights in models/ ARE copied into the image)
+runs/
+datasets/
