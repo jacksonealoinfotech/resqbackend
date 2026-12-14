@@ -38,4 +38,11 @@ class UserDocument(TimestampedDocumentModel):
     review_note: str | None = None
 
     last_login_at: datetime | None = None
+
+    # Administrative blocking (account_status SUSPENDED). Kept after unblocking for history.
+    blocked_at: datetime | None = None
+    blocked_by: ObjectId | None = None
+    block_reason: str | None = None
+    unblocked_at: datetime | None = None
+    unblocked_by: ObjectId | None = None
     password_changed_at: datetime | None = None

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 from uuid import uuid4
 
 from bson import ObjectId
@@ -30,6 +31,30 @@ class AccidentTimestamp(BaseModel):
     frame_hits: int
 
 
+class LocationSource(StrEnum):
+    DEFAULT = "default"  # configured fallback (DEFAULT_ACCIDENT_*), not measured
+    GPS = "gps"  # reserved for footage that carries real coordinates
+
+
+class GeoPoint(BaseModel):
+    """GeoJSON point (MongoDB 2dsphere format): coordinates are [longitude, latitude]."""
+
+    type: Literal["Point"] = "Point"
+    coordinates: list[float]
+
+    @classmethod
+    def from_lat_lng(cls, latitude: float, longitude: float) -> "GeoPoint":
+        return cls(coordinates=[longitude, latitude])
+
+    @property
+    def latitude(self) -> float:
+        return self.coordinates[1]
+
+    @property
+    def longitude(self) -> float:
+        return self.coordinates[0]
+
+
 class DetectionDocument(TimestampedDocumentModel):
     video_id: ObjectId
     user_id: ObjectId
@@ -44,6 +69,11 @@ class DetectionDocument(TimestampedDocumentModel):
     progress: float = 0.0
     error_message: str | None = None
     warnings: list[str] = Field(default_factory=list)
+
+    # Set only when an accident is detected; indexed (2dsphere) for map queries.
+    location: GeoPoint | None = None
+    location_name: str | None = None
+    location_source: LocationSource | None = None
 
     # Reproducibility: which model and parameters produced this result.
     model_name: str | None = None

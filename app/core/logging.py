@@ -31,7 +31,7 @@ def redact_sensitive_data(
     def _redact(val: Any) -> Any:
         if isinstance(val, dict):
             return {
-                k: "[REDACTED]" if k.lower() in SENSITIVE_KEYS else _redact(v)
+                k: "[REDACTED]" if str(k).lower() in SENSITIVE_KEYS else _redact(v)
                 for k, v in val.items()
             }
         if isinstance(val, list):

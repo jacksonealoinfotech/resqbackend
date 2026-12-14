@@ -1,13 +1,14 @@
 """Data access for the `users` collection."""
 
 import re
+from datetime import timedelta
 from typing import Any
 
 from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
-from app.common.enums import ApprovalStatus, UserRole
+from app.common.enums import AccountStatus, ApprovalStatus, UserRole
 from app.common.types import MongoDocument
 from app.common.utils import utc_now
 from app.common.validators import normalize_email
@@ -113,3 +114,110 @@ class UserRepository(BaseRepository[UserDocument]):
                 "approval_status": expected.value,
             },
         )
+
+    # ------------------------------------------------------------------ admin user management
+
+    async def list_users(
+        self,
+        *,
+        role: UserRole | None,
+        account_status: AccountStatus | None,
+        approval_status: ApprovalStatus | None,
+        search: str | None,
+        sort: str,
+        skip: int,
+        limit: int,
+    ) -> tuple[list[UserDocument], int]:
+        filters: MongoDocument = {}
+        if role is not None:
+            filters["role"] = role.value
+        if account_status is not None:
+            filters["account_status"] = account_status.value
+        if approval_status is not None:
+            filters["approval_status"] = approval_status.value
+        if search and search.strip():
+            # Escape user input: never let it be interpreted as a regular expression.
+            pattern = {"$regex": re.escape(search.strip()), "$options": "i"}
+            filters["$or"] = [{"full_name": pattern}, {"email": pattern}, {"phone": pattern}]
+        order: list[tuple[str, int]] = {
+            "newest": [("created_at", DESCENDING), ("_id", DESCENDING)],
+            "oldest": [("created_at", ASCENDING), ("_id", ASCENDING)],
+            "name": [("full_name", ASCENDING), ("_id", ASCENDING)],
+            "last_login": [("last_login_at", DESCENDING), ("_id", DESCENDING)],
+        }[sort]
+        return await self.find_page(filters, skip=skip, limit=limit, sort=order)
+
+    async def update_profile_fields(
+        self, user_id: ObjectId, fields: dict[str, Any]
+    ) -> UserDocument | None:
+        """Update profile fields; a duplicate email raises EmailAlreadyRegisteredError."""
+        try:
+            return await self.update_fields(user_id, fields)
+        except DuplicateKeyError:
+            raise EmailAlreadyRegisteredError() from None
+
+    async def set_account_status(
+        self,
+        user_id: ObjectId,
+        *,
+        target: AccountStatus,
+        unless: AccountStatus,
+        fields: dict[str, Any],
+    ) -> UserDocument | None:
+        """Compare-and-set the account status. None if the account is already in `unless`."""
+        return await self.update_fields(
+            user_id,
+            {"account_status": target.value, **fields},
+            extra_filter={"account_status": {"$ne": unless.value}},
+        )
+
+    async def stats(self) -> dict[str, int]:
+        def count_if(field: str, value: str) -> MongoDocument:
+            return {"$sum": {"$cond": [{"$eq": [f"${field}", value]}, 1, 0]}}
+
+        week_ago = utc_now() - timedelta(days=7)
+        cursor = await self.collection.aggregate(
+            [
+                {
+                    "$group": {
+                        "_id": None,
+                        "total": {"$sum": 1},
+                        "admins": count_if("role", UserRole.ADMIN.value),
+                        "users": count_if("role", UserRole.USER.value),
+                        "responders": count_if("role", UserRole.EMERGENCY_RESPONDER.value),
+                        "active": count_if("account_status", AccountStatus.ACTIVE.value),
+                        "inactive": count_if("account_status", AccountStatus.INACTIVE.value),
+                        "blocked": count_if("account_status", AccountStatus.SUSPENDED.value),
+                        "pending_responders": {
+                            "$sum": {
+                                "$cond": [
+                                    {
+                                        "$and": [
+                                            {
+                                                "$eq": [
+                                                    "$role",
+                                                    UserRole.EMERGENCY_RESPONDER.value,
+                                                ]
+                                            },
+                                            {
+                                                "$eq": [
+                                                    "$approval_status",
+                                                    ApprovalStatus.PENDING.value,
+                                                ]
+                                            },
+                                        ]
+                                    },
+                                    1,
+                                    0,
+                                ]
+                            }
+                        },
+                        "new_last_7_days": {
+                            "$sum": {"$cond": [{"$gte": ["$created_at", week_ago]}, 1, 0]}
+                        },
+                    }
+                }
+            ]
+        )
+        rows = await cursor.to_list(length=1)
+        return rows[0] if rows else {}

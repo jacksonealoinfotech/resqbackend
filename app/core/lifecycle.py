@@ -12,7 +12,9 @@ from app.core.observability import setup_telemetry
 from app.db.indexes import ensure_indexes
 from app.db.mongo import check_database_health, close_client, get_database
 from app.infrastructure.http.client import close_http_client, get_http_client
+from app.infrastructure.realtime.hub import hub as realtime_hub
 from app.infrastructure.redis.client import close_redis_client, get_redis_client
+from app.modules.cameras.supervisor import start_camera_supervisor, stop_camera_supervisor
 from app.modules.detection.model import load_accident_model
 
 logger = get_logger("lifecycle")
@@ -50,16 +52,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Warm up shared HTTP client
     get_http_client()
 
+    # Real-time admin feed (subscribes to Redis when enabled, so all workers share events)
+    await realtime_hub.start()
+
     # Load the accident-detection model once per process. A missing or invalid model does not
     # stop the API; detection endpoints answer 503 until valid weights are installed.
     if not settings.APP_ENV.is_testing:
         await asyncio.to_thread(load_accident_model, settings)
+        # Live camera monitoring (only the process holding the lease runs monitors).
+        start_camera_supervisor(db)
 
     logger.info("application_startup_completed")
     yield
 
     # --- SHUTDOWN ---
     logger.info("application_shutdown_initiated")
+    await stop_camera_supervisor()
+    await realtime_hub.stop()
     await close_http_client()
     await close_redis_client()
     await close_client()

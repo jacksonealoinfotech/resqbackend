@@ -1,8 +1,10 @@
 """User domain service (self-service profile operations).
 
-Administrative user management (listing, status changes) arrives with Module 1.
+Administrative user management lives in `admin_service.py`.
 """
 
+from app.infrastructure.realtime.events import RealtimeEvent
+from app.infrastructure.realtime.hub import publish_event
 from app.modules.audit.models import AuditAction, AuditTargetType
 from app.modules.audit.service import Actor, AuditService, RequestContext
 from app.modules.users.exceptions import UserNotFoundError
@@ -32,5 +34,11 @@ class UserService:
             target_id=user.id,
             metadata={"fields": sorted(changes)},
             context=context,
+        )
+        await publish_event(
+            RealtimeEvent.USER_UPDATED,
+            updated.id,
+            {"userId": updated.id, "fields": sorted(changes)},
+            users=[updated.id],  # other tabs/devices of the same user refresh too
         )
         return updated

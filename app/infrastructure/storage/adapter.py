@@ -132,4 +132,8 @@ class CloudinaryStorageAdapter:
 def get_storage_adapter() -> StorageAdapter:
     """Provide configured storage adapter instance."""
     settings = get_settings()
-    return CloudinaryStorageAdapter() if settings.STORAGE_BACKEND == "cloudinary" else LocalStorageAdapter()
+    return (
+        CloudinaryStorageAdapter()
+        if settings.STORAGE_BACKEND == "cloudinary"
+        else LocalStorageAdapter()
+    )

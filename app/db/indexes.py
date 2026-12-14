@@ -20,7 +20,17 @@ def _collection_index_specs() -> dict[str, Sequence[IndexModel]]:
     # Imported lazily to avoid import cycles between modules and the db package.
     from app.modules.audit.repository import AUDIT_LOG_INDEXES, AUDIT_LOGS_COLLECTION
     from app.modules.auth.repository import REFRESH_TOKEN_INDEXES, REFRESH_TOKENS_COLLECTION
+    from app.modules.cameras.repository import (
+        CAMERA_INDEXES,
+        CAMERAS_COLLECTION,
+        INCIDENT_INDEXES,
+        INCIDENTS_COLLECTION,
+    )
     from app.modules.detection.repository import DETECTION_INDEXES, DETECTIONS_COLLECTION
+    from app.modules.notifications.repository import (
+        NOTIFICATION_INDEXES,
+        NOTIFICATIONS_COLLECTION,
+    )
     from app.modules.users.repository import USER_INDEXES, USERS_COLLECTION
     from app.modules.videos.repository import VIDEO_INDEXES, VIDEOS_COLLECTION
 
@@ -30,6 +40,9 @@ def _collection_index_specs() -> dict[str, Sequence[IndexModel]]:
         REFRESH_TOKENS_COLLECTION: REFRESH_TOKEN_INDEXES,
         AUDIT_LOGS_COLLECTION: AUDIT_LOG_INDEXES,
         DETECTIONS_COLLECTION: DETECTION_INDEXES,
+        CAMERAS_COLLECTION: CAMERA_INDEXES,
+        INCIDENTS_COLLECTION: INCIDENT_INDEXES,
+        NOTIFICATIONS_COLLECTION: NOTIFICATION_INDEXES,
     }
 
 

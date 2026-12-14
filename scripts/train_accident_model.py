@@ -12,6 +12,11 @@ Dataset options
   B) Any dataset already in Ultralytics YOLO format:
        python scripts/train_accident_model.py --data path/to/data.yaml --dataset-source "<url>"
 
+Reducing false alarms
+  A detector trained only on crash photos learns "close-up car = accident". Add many frames of
+  normal traffic (dashcam/CCTV, no accident) as background images; they get empty label files:
+       python scripts/train_accident_model.py ... --background-dir path/to/normal_traffic_frames
+
 Requires: pip install -r requirements-train.txt   (a GPU, e.g. Google Colab, is strongly advised)
 """
 
@@ -38,11 +43,16 @@ def parse_args() -> argparse.Namespace:
     src.add_argument("--roboflow-project")
     src.add_argument("--roboflow-version", type=int)
     train = p.add_argument_group("training")
-    train.add_argument("--base-model", default="yolo11n.pt", help="COCO checkpoint to fine-tune")
-    train.add_argument("--epochs", type=int, default=50)
+    src.add_argument(
+        "--background-dir",
+        type=Path,
+        help="Folder of normal-traffic images (no accident) added to the training split as negatives",
+    )
+    train.add_argument("--base-model", default="yolo11s.pt", help="COCO checkpoint to fine-tune")
+    train.add_argument("--epochs", type=int, default=100)
     train.add_argument("--imgsz", type=int, default=640)
     train.add_argument("--batch", type=int, default=16)
-    train.add_argument("--patience", type=int, default=15, help="Early-stopping patience")
+    train.add_argument("--patience", type=int, default=25, help="Early-stopping patience")
     train.add_argument("--device", default=None, help="cpu | mps | 0 (CUDA). Default: auto")
     p.add_argument(
         "--output",
@@ -98,6 +108,30 @@ def normalize_data_yaml(data_yaml: Path) -> Path:
     return fixed
 
 
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+
+def add_background_images(data_yaml: Path, background_dir: Path) -> int:
+    """Copy negative images into the training split with empty label files (YOLO background)."""
+    config: dict[str, Any] = yaml.safe_load(data_yaml.read_text(encoding="utf-8"))
+    train_images = Path(config["train"])
+    train_labels = train_images.parent / "labels"
+    if not background_dir.is_dir():
+        sys.exit(f"--background-dir {background_dir} is not a folder")
+    train_labels.mkdir(parents=True, exist_ok=True)
+    added = 0
+    for image in sorted(background_dir.rglob("*")):
+        if image.suffix.lower() not in IMAGE_SUFFIXES:
+            continue
+        target = train_images / f"bg_{added:06d}{image.suffix.lower()}"
+        shutil.copy2(image, target)
+        (train_labels / f"{target.stem}.txt").write_text("", encoding="utf-8")
+        added += 1
+    if added == 0:
+        sys.exit(f"No images found in {background_dir}")
+    return added
+
+
 def main() -> None:
     args = parse_args()
     from ultralytics import YOLO
@@ -112,6 +146,10 @@ def main() -> None:
     data_yaml = normalize_data_yaml(data_yaml)
     names = yaml.safe_load(data_yaml.read_text(encoding="utf-8")).get("names")
     print(f"Dataset: {source}\nClasses: {names}")
+    backgrounds = 0
+    if args.background_dir:
+        backgrounds = add_background_images(data_yaml, args.background_dir.resolve())
+        print(f"Added {backgrounds} background (no accident) images to the training split")
 
     model = YOLO(args.base_model)
     train_kwargs: dict[str, Any] = {
@@ -142,6 +180,7 @@ def main() -> None:
         "dataset": source,
         "base_model": args.base_model,
         "epochs_requested": args.epochs,
+        "background_images": backgrounds,
         "imgsz": args.imgsz,
         "metrics_val": {
             "mAP50": round(float(metrics.box.map50), 4),

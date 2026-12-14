@@ -69,13 +69,16 @@ class Settings(BaseSettings):
     ACCIDENT_MODEL_PATH: str = Field(default="models/accident_yolo.pt")
     # Comma-separated class names (as stored in the weights) that mean "accident".
     ACCIDENT_CLASS_NAMES: str = Field(default="accident")
-    ACCIDENT_CONF_THRESHOLD: float = Field(default=0.5, gt=0.0, le=1.0)
+    # Class name(s) that mean "no accident". An accident box overlapping a more confident box of
+    # one of these classes is discarded (counter-evidence). Empty = disabled.
+    NON_ACCIDENT_CLASS_NAMES: str = Field(default="non accident")
+    ACCIDENT_CONF_THRESHOLD: float = Field(default=0.7, gt=0.0, le=1.0)
     # A sampled frame is analysed this many times per second of video (frame sampling).
     DETECTION_SAMPLE_FPS: float = Field(default=5.0, gt=0.0, le=60.0)
     # Positive frames closer than this are merged into one accident event.
     DETECTION_EVENT_GAP_SECONDS: float = Field(default=1.0, ge=0.0, le=30.0)
     # An event needs at least this many positive sampled frames (suppresses one-frame flickers).
-    DETECTION_MIN_HITS: int = Field(default=2, ge=1, le=100)
+    DETECTION_MIN_HITS: int = Field(default=5, ge=1, le=100)
     DETECTION_IMAGE_SIZE: int = Field(default=640, ge=160, le=1920)
     # "" = auto, otherwise "cpu", "mps" (Apple Silicon) or a CUDA index such as "0".
     DETECTION_DEVICE: str = Field(default="")
@@ -83,10 +86,33 @@ class Settings(BaseSettings):
     DETECTION_MAX_CONCURRENT_JOBS: int = Field(default=1, ge=1, le=8)
     # A pending/processing job older than this is treated as abandoned and may be restarted.
     DETECTION_JOB_TIMEOUT_SECONDS: int = Field(default=3600, ge=60)
+    # Location recorded for detected accidents until videos carry real GPS data (default: Chennai).
+    DEFAULT_ACCIDENT_LATITUDE: float = Field(default=13.0827, ge=-90, le=90)
+    DEFAULT_ACCIDENT_LONGITUDE: float = Field(default=80.2707, ge=-180, le=180)
+    DEFAULT_ACCIDENT_LOCATION_NAME: str = Field(default="Chennai, Tamil Nadu, India")
+
+    # --- Live camera monitoring ---
+    # Process-level switch: false = this deployment never reads camera streams.
+    CAMERA_MONITORING_ENABLED: bool = Field(default=True)
+    CAMERA_SAMPLE_FPS: float = Field(default=2.0, gt=0.0, le=15.0)
+    # An accident is confirmed when CAMERA_MIN_HITS positive frames fall in CAMERA_WINDOW_SECONDS.
+    CAMERA_WINDOW_SECONDS: float = Field(default=3.0, gt=0.0, le=60.0)
+    CAMERA_MIN_HITS: int = Field(default=4, ge=1, le=100)
+    # No new incident from the same camera for this long after one is raised.
+    CAMERA_ALERT_COOLDOWN_SECONDS: int = Field(default=120, ge=0, le=86400)
+    CAMERA_MAX_MONITORED: int = Field(default=8, ge=1, le=64)
+    CAMERA_OPEN_TIMEOUT_SECONDS: int = Field(default=10, ge=1, le=120)
+    CAMERA_RECONNECT_MAX_SECONDS: int = Field(default=60, ge=1, le=3600)
+    # Development/demo only: allow a local video file path as a camera (looped).
+    CAMERA_ALLOW_FILE_SOURCES: bool = Field(default=False)
 
     @property
     def accident_class_names(self) -> set[str]:
         return {n.strip().lower() for n in self.ACCIDENT_CLASS_NAMES.split(",") if n.strip()}
+
+    @property
+    def non_accident_class_names(self) -> set[str]:
+        return {n.strip().lower() for n in self.NON_ACCIDENT_CLASS_NAMES.split(",") if n.strip()}
 
     # --- Redis Settings ---
     REDIS_ENABLED: bool = Field(default=False)
@@ -175,6 +201,8 @@ class Settings(BaseSettings):
                 raise ValueError("Wildcard ALLOWED_HOSTS are prohibited in production.")
             if not self.REFRESH_COOKIE_SECURE:
                 raise ValueError("REFRESH_COOKIE_SECURE must be true in production.")
+            if self.CAMERA_ALLOW_FILE_SOURCES:
+                raise ValueError("CAMERA_ALLOW_FILE_SOURCES must be false in production.")
         if self.REFRESH_COOKIE_SAMESITE == "none" and not self.REFRESH_COOKIE_SECURE:
             raise ValueError("REFRESH_COOKIE_SAMESITE=none requires REFRESH_COOKIE_SECURE=true.")
         return self

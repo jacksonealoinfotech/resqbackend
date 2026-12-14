@@ -14,6 +14,8 @@ from app.core.security import (
     verify_password,
     verify_password_dummy,
 )
+from app.infrastructure.realtime.events import RealtimeEvent
+from app.infrastructure.realtime.hub import publish_event
 from app.modules.audit.models import AuditAction, AuditTargetType
 from app.modules.audit.service import (
     ANONYMOUS,
@@ -90,6 +92,7 @@ class AuthService:
             context=context,
         )
         logger.info("user_registered", user_id=user.id_str)
+        await publish_event(RealtimeEvent.USER_REGISTERED, user.id, _user_payload(user))
         return user
 
     async def register_responder(
@@ -119,6 +122,7 @@ class AuthService:
             context=context,
         )
         logger.info("responder_application_submitted", user_id=user.id_str)
+        await publish_event(RealtimeEvent.RESPONDER_APPLIED, user.id, _user_payload(user))
         return user
 
     # --- Sessions ---------------------------------------------------------------------------
@@ -285,3 +289,13 @@ class AuthService:
             metadata={"revoked_tokens": revoked},
             context=context,
         )
+
+
+def _user_payload(user: UserDocument) -> dict[str, object]:
+    return {
+        "userId": user.id,
+        "fullName": user.full_name,
+        "role": user.role.value,
+        "accountStatus": user.account_status.value,
+        "approvalStatus": user.approval_status.value,
+    }

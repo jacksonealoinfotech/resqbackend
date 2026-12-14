@@ -17,6 +17,7 @@ from app.core.responses import MessageResponse, SuccessResponse
 from app.db.mongo import get_db
 from app.modules.auth.dependencies import require_active_user, require_admin
 from app.modules.users.models import UserDocument
+from app.modules.videos.models import VideoDocument
 from app.modules.videos.repository import VideoRepository
 from app.modules.videos.schemas import VideoOwnerOption, VideoResponse
 from app.modules.videos.service import VideoService
@@ -136,6 +137,16 @@ async def upload_video(
     file: UploadFile = File(...),
     description: str | None = Form(default=None, max_length=1000),
 ) -> SuccessResponse[VideoResponse]:
+    video = await _save_video_upload(file, description, user, service)
+    return SuccessResponse(data=VideoResponse.from_document(video), message="Video uploaded.")
+
+
+async def _save_video_upload(
+    file: UploadFile,
+    description: str | None,
+    user: UserDocument,
+    service: VideoService,
+) -> VideoDocument:
     content_type = (file.content_type or "").lower()
     if not content_type.startswith("video/"):
         raise ValidationError("Only video files are allowed.")
@@ -145,13 +156,28 @@ async def upload_video(
         raise BadRequestError("The uploaded video is empty.")
     if len(content) > max_bytes:
         raise BadRequestError(f"Video exceeds the {max_bytes}-byte upload limit.")
-    video = await service.create(
+    return await service.create(
         user,
         filename=file.filename or "video",
         content_type=content_type,
         content=content,
         description=description,
     )
+
+
+@admin_router.post(
+    "/upload",
+    response_model=SuccessResponse[VideoResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def admin_upload_video(
+    admin: UserDocument = Depends(require_admin),
+    service: VideoService = Depends(get_video_service),
+    file: UploadFile = File(...),
+    description: str | None = Form(default=None, max_length=1000),
+) -> SuccessResponse[VideoResponse]:
+    """Upload a video as an administrator for subsequent accident analysis."""
+    video = await _save_video_upload(file, description, admin, service)
     return SuccessResponse(data=VideoResponse.from_document(video), message="Video uploaded.")
 
 
@@ -180,7 +206,7 @@ async def get_my_video(
     service: VideoService = Depends(get_video_service),
 ) -> SuccessResponse[VideoResponse]:
     video = await service.get(video_id, user)
-    return SuccessResponse(data=VideoResponse.from_document(video))
+    return SuccessResponse(data=await service.to_response(video))
 
 
 @router.delete("/{video_id}", response_model=MessageResponse)
@@ -212,9 +238,7 @@ async def list_all_videos(
     )
 
 
-@admin_router.get(
-    "/users", response_model=SuccessResponse[PaginatedResponse[VideoOwnerOption]]
-)
+@admin_router.get("/users", response_model=SuccessResponse[PaginatedResponse[VideoOwnerOption]])
 async def list_video_owners(
     _: UserDocument = Depends(require_admin),
     service: VideoService = Depends(get_video_service),
@@ -233,7 +257,7 @@ async def get_any_video(
     service: VideoService = Depends(get_video_service),
 ) -> SuccessResponse[VideoResponse]:
     video = await service.get(video_id, _, admin=True)
-    return SuccessResponse(data=VideoResponse.from_document(video))
+    return SuccessResponse(data=await service.to_response(video))
 
 
 @admin_router.delete("/{video_id}", response_model=MessageResponse)

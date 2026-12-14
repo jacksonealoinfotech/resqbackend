@@ -1,0 +1,21 @@
+{
+  "weights": "accident_yolo.pt",
+  "task": "detect",
+  "classes": {
+    "0": "Accident",
+    "1": "Non Accident"
+  },
+  "dataset": "https://universe.roboflow.com/visao-computacional-programa-k/detection-accident-yb0lz/dataset/7",
+  "base_model": "yolo11n.pt",
+  "epochs_requested": 50,
+  "imgsz": 640,
+  "metrics_val": {
+    "mAP50": 0.8424,
+    "mAP50-95": 0.621,
+    "precision": 0.8691,
+    "recall": 0.7525
+  },
+  "trained_at": "2026-12-13T09:34:08.741846+00:00",
+  "ultralytics_version": "8.4.236",
+  "training_run": "/content/resqbackend/runs/accident/20261213-085019"
+}

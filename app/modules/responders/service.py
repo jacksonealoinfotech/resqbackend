@@ -11,6 +11,8 @@ from app.common.validators import parse_object_id
 from app.core.constants import ErrorCode
 from app.core.exceptions import ResourceConflictError, ResourceNotFoundError
 from app.core.pagination import PaginatedResponse, PaginationParams
+from app.infrastructure.realtime.events import RealtimeEvent
+from app.infrastructure.realtime.hub import publish_event
 from app.modules.audit.models import AuditAction, AuditTargetType
 from app.modules.audit.service import Actor, AuditService, RequestContext
 from app.modules.responders.schemas import ResponderApplicationResponse
@@ -112,5 +114,13 @@ class ResponderReviewService:
             target_id=updated.id,
             metadata={"previous_status": ApprovalStatus.PENDING.value, **metadata},
             context=context,
+        )
+        await publish_event(
+            RealtimeEvent.RESPONDER_APPROVED
+            if target == ApprovalStatus.APPROVED
+            else RealtimeEvent.RESPONDER_REJECTED,
+            updated.id,
+            {"userId": updated.id, "approvalStatus": target.value, "reviewedBy": admin.id},
+            users=[updated.id],  # the applicant learns the decision without reloading
         )
         return updated
